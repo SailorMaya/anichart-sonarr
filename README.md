@@ -1,6 +1,6 @@
 # anichart-sonarr
 
-Adds the current anime season from [AniList](https://anilist.co) (what [AniChart](https://anichart.net) shows) to [Sonarr](https://sonarr.tv), and can also import your own AniList lists. It's a single Python script with no dependencies, meant to run daily.
+Adds the current anime season from [AniList](https://anilist.co) (what [AniChart](https://anichart.net) shows) to [Sonarr](https://sonarr.tv). It's a single Python script with no dependencies, meant to run daily, so new shows are in Sonarr before they air.
 
 ## Why
 
@@ -13,15 +13,13 @@ This script works around both. It reads AniList directly, matches the shows to T
 
 ## What it does
 
-**Seasonal list.** Every run, it collects from AniList:
+Every run, it collects from AniList:
 
 - the current season's shows that are airing or about to air
 - shows from earlier seasons that are still airing, if they started recently (default: within 15 months)
 - next season's announced shows, so they're in Sonarr before episode 1 (optional)
 
 It filters them by format (TV, TV short, ONA), country (Japan), popularity (to skip obscure shorts) and genres you choose, and adds them all with one set of Sonarr settings: root folder, quality profile, monitoring, tags and so on.
-
-**Your AniList lists (optional).** Set up a normal "AniList List" in Sonarr (*Settings → Import Lists*) and put `[script]` in its name. The script then imports that list instead of Sonarr, using all the settings from that list in Sonarr's UI: AniList user, which list statuses (watching, planning, …), root folder, profile, monitoring, tags and search on add. If Sonarr has an AniList login for the list, private lists work too. Turn off the list's own **Enable Automatic Add** so Sonarr's failing lookup doesn't run as well.
 
 **Matching AniList to TVDB**, in this order:
 
@@ -77,8 +75,6 @@ Seasonal (AniChart): 91 shows (Fall 2026 airing + Winter 2027 announced)
    ./anichart-sonarr.py --config anichart-sonarr.conf --dry-run
    ```
 
-   To preview your AniList lists before marking them, also set `PREVIEW_ALL_LISTS=true`.
-
 4. When you're happy with it, set `DRY_RUN=false` and schedule it to run daily (see below).
 
 The log and the mapping cache go to `~/.cache/anichart-sonarr/`, or to `DATA_DIR` if you set it.
@@ -111,7 +107,7 @@ docker run --rm -v "$PWD:/app" python:3-alpine \
 - **Monitoring:** with `MONITOR=future` (the default), only episodes that haven't aired yet are monitored. A show added mid-season won't grab its earlier episodes unless you use `all` or `missing` and `SEARCH_ON_ADD=true`.
 - **Series type:** `SERIES_TYPE=standard` follows TVDB's season numbering, which is what most indexers use for seasonal releases. Use `anime` if you prefer absolute episode numbers.
 - **AniList rate limits:** when AniList rate-limits it, the script waits a minute and retries. A normal run makes about 10 requests.
-- **No AniList account needed** for the seasonal list; it's public data. For private lists, the script uses the AniList login stored in Sonarr's list settings.
+- **No AniList account needed:** the season data is public.
 
 ## Credits
 

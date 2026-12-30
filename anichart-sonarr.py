@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AniChart -> Sonarr: add this season's airing anime (and next season's
-announced ones) from AniList to Sonarr, plus your own AniList lists.
+announced ones) from AniList to Sonarr.
 
 A replacement for Sonarr's Trakt list, whose login token keeps getting revoked,
 and for Sonarr's own AniList list, whose ID lookup ("anilist:<id>") often fails
@@ -26,10 +26,6 @@ DEFAULTS = {
     "SONARR_API_KEY": "",          # or SONARR_CONFIG: path to Sonarr's config.xml
     "SONARR_CONFIG": "",
     "DRY_RUN": "false",
-    "SEASONAL": "true",            # the AniChart season list
-    "LIST_MARKER": "[script]",     # Sonarr AniList lists with this in their name are imported
-    "LIST_SKIP_FORMATS": "MOVIE,MUSIC",
-    "PREVIEW_ALL_LISTS": "false",  # with DRY_RUN: also preview lists that aren't marked
     # what to fetch from AniList
     "FORMATS": "TV,TV_SHORT,ONA",
     "COUNTRY": "JP",
@@ -37,9 +33,9 @@ DEFAULTS = {
     "LEFTOVER_MONTHS": "15",
     "INCLUDE_NEXT_SEASON": "true",
     "SKIP_GENRES": "",
-    # how seasonal shows are added to Sonarr
-    "ROOT_FOLDER": "",             # required for SEASONAL, e.g. /tv/Anime
-    "QUALITY_PROFILE": "",         # required for SEASONAL, the profile's name
+    # how shows are added to Sonarr
+    "ROOT_FOLDER": "",             # required, e.g. /tv/Anime
+    "QUALITY_PROFILE": "",         # required, the profile's name
     "MONITOR": "future",
     "SEARCH_ON_ADD": "false",
     "SERIES_TYPE": "standard",
@@ -174,21 +170,12 @@ query ($page: Int, $season: MediaSeason, $year: Int, $status: MediaStatus, $form
   }
 }""" % MEDIA_FIELDS
 
-LIST_QUERY = """
-query ($user: String, $status: [MediaListStatus]) {
-  MediaListCollection(userName: $user, type: ANIME, status_in: $status) {
-    lists { entries { media {%s
-    } } }
-  }
-}""" % MEDIA_FIELDS
 
-
-def anilist_post(query, variables, token=None):
+def anilist_post(query, variables):
     """POST to AniList, waiting out rate limits (HTTP 429)."""
-    hdr = {"Authorization": f"Bearer {token}"} if token else None
     for _ in range(5):
         code, body = request("https://graphql.anilist.co", {"query": query, "variables": variables},
-                             headers=hdr, method="POST", timeout=180)
+                             method="POST", timeout=180)
         if code != 429:
             return code, body
         time.sleep(61)
@@ -208,20 +195,6 @@ def anilist(variables):
         page += 1
         time.sleep(1)
 
-
-def anilist_user_list(user, statuses, token=None):
-    """A user's AniList anime list. Uses Sonarr's stored AniList token if there
-    is one (needed for private lists); falls back to the public list."""
-    for tok in ([token] if token else []) + [None]:
-        code, body = anilist_post(LIST_QUERY, {"user": user, "status": statuses}, tok)
-        if code == 200:
-            d = json.loads(body)
-            return [e["media"] for l in d["data"]["MediaListCollection"]["lists"] for e in l["entries"]]
-        if tok and code in (400, 401):
-            log(f"  AniList token for {user} not accepted (HTTP {code}), trying the public list")
-            continue
-        raise RuntimeError(f"AniList list {user}: HTTP {code} {body[:200]!r}")
-    return []
 
 
 def seasons_now():
@@ -378,7 +351,7 @@ def csv(key):
 
 def seasonal(imp):
     if not C["ROOT_FOLDER"] or not C["QUALITY_PROFILE"]:
-        sys.exit("SEASONAL needs ROOT_FOLDER and QUALITY_PROFILE (or set SEASONAL=false)")
+        sys.exit("Set ROOT_FOLDER and QUALITY_PROFILE (see anichart-sonarr.conf.example)")
     skip_genres = {g.lower() for g in csv("SKIP_GENRES")}
     min_pop = int(C["MIN_POPULARITY"])
     cur, nxt = seasons_now()
@@ -418,51 +391,10 @@ def seasonal(imp):
         "monitorNewItems": "all", "monitor": C["MONITOR"], "search": yes("SEARCH_ON_ADD")})
 
 
-# Sonarr's AniList list checkboxes -> AniList statuses
-LIST_STATUS = {"importCurrent": "CURRENT", "importPlanning": "PLANNING", "importCompleted": "COMPLETED",
-               "importDropped": "DROPPED", "importPaused": "PAUSED", "importRepeating": "REPEATING"}
-MEDIA_STATUS = {"importFinished": "FINISHED", "importReleasing": "RELEASING",
-                "importUnreleased": "NOT_YET_RELEASED", "importCancelled": "CANCELLED",
-                "importHiatus": "HIATUS"}
-
-
-def user_lists(imp):
-    """AniList lists set up in Sonarr (Settings > Import Lists) whose name
-    contains the marker. All settings come from Sonarr, so they stay editable
-    in the Sonarr UI."""
-    marker = C["LIST_MARKER"].lower()
-    preview_all = imp.dry and yes("PREVIEW_ALL_LISTS")
-    skip_formats = set(csv("LIST_SKIP_FORMATS"))
-    for l in sonarr("GET", "/importlist"):
-        if l["implementation"] != "AniListImport":
-            continue
-        marked = marker in l["name"].lower()
-        if not marked and not preview_all:
-            continue
-        f = {x["name"]: x.get("value") for x in l["fields"]}
-        user = f.get("username")
-        statuses = [v for k, v in LIST_STATUS.items() if f.get(k)]
-        wanted = {v for k, v in MEDIA_STATUS.items() if f.get(k)}
-        if not user or not statuses:
-            log(f"List '{l['name']}': no username or no list status ticked, skipped")
-            continue
-        media = [m for m in anilist_user_list(user, statuses, f.get("accessToken"))
-                 if m["status"] in wanted and m["format"] not in skip_formats]
-        log(f"List '{l['name']}' (AniList {user}: {', '.join(s.lower() for s in statuses)}): {len(media)} shows"
-            + ("" if marked else "  [preview only, list not marked]"))
-        if l.get("enableAutomaticAdd") and marked:
-            log("  note: Sonarr's own 'Enable Automatic Add' is still on for this list; "
-                "turn it off so only this script handles it")
-        imp.process(f"List '{l['name']}'", media, {
-            "qualityProfileId": l["qualityProfileId"], "rootFolderPath": l["rootFolderPath"],
-            "seasonFolder": l["seasonFolder"], "seriesType": l["seriesType"], "tags": l["tags"],
-            "monitorNewItems": l.get("monitorNewItems") or "all", "monitor": l["shouldMonitor"],
-            "search": bool(l.get("searchForMissingEpisodes"))})
-
 
 def main():
     global C, LOG
-    ap = argparse.ArgumentParser(description="Add AniList seasonal anime and AniList lists to Sonarr.")
+    ap = argparse.ArgumentParser(description="Add the current anime season from AniList to Sonarr.")
     ap.add_argument("--config", "-c", help="config file with KEY=VALUE lines")
     ap.add_argument("--dry-run", "-n", action="store_true", help="only show what would be added")
     a = ap.parse_args()
@@ -478,9 +410,7 @@ def main():
     log(f"=== run start{' (DRY RUN, nothing is added)' if dry else ''}")
     try:
         imp = Importer()
-        if yes("SEASONAL"):
-            seasonal(imp)
-        user_lists(imp)
+        seasonal(imp)
         log(f"=== done: {len(imp.added_all)} {'would be ' if dry else ''}added in total")
         if imp.added_all and not dry:
             notify(f"AniChart: added {len(imp.added_all)} show(s) to Sonarr", ", ".join(imp.added_all)[:900])
