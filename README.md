@@ -2,6 +2,8 @@
 
 Adds the current anime season from [AniList](https://anilist.co) (what [AniChart](https://anichart.net) shows) to [Sonarr](https://sonarr.tv). It's a single Python script with no dependencies, meant to run daily, so new shows are in Sonarr before they air.
 
+Want your own AniList lists (watching, planning, …) in Sonarr instead? See [anilist-sonarr](https://github.com/SailorMaya/anilist-sonarr).
+
 ## Why
 
 Sonarr has two built-in ways to follow seasonal anime, and both kept breaking:
