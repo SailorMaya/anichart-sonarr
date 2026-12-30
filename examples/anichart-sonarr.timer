@@ -1,0 +1,12 @@
+# ~/.config/systemd/user/anichart-sonarr.timer
+# Enable with: systemctl --user enable --now anichart-sonarr.timer
+[Unit]
+Description=Run anichart-sonarr daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

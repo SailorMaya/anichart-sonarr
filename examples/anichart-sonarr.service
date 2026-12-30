@@ -1,0 +1,9 @@
+# ~/.config/systemd/user/anichart-sonarr.service
+[Unit]
+Description=Add AniList seasonal anime to Sonarr
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/anichart-sonarr/anichart-sonarr.py --config %h/anichart-sonarr/anichart-sonarr.conf

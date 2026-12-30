@@ -1,0 +1,50 @@
+# anichart-sonarr config: copy to anichart-sonarr.conf and edit.
+# Environment variables with the same names override these values.
+
+# --- Sonarr -----------------------------------------------------------------
+SONARR_URL=http://localhost:8989
+# API key from Sonarr > Settings > General > Security ...
+SONARR_API_KEY=
+# ... or the path to Sonarr's config.xml to read it from (if the script runs where it can see it)
+#SONARR_CONFIG=/path/to/sonarr/config.xml
+
+# Only show what would be added. Start with true, check the output, then set false.
+DRY_RUN=true
+
+# --- Seasonal list (what AniChart shows for the current season) -------------
+SEASONAL=true
+FORMATS=TV,TV_SHORT,ONA
+COUNTRY=JP
+# AniList "popularity" = how many users have it on a list. Filters out obscure shorts. 0 = everything.
+MIN_POPULARITY=300
+# Shows from earlier seasons that are still airing: only if they started this many months ago or less.
+LEFTOVER_MONTHS=15
+# Also add next season's announced shows before they air.
+INCLUDE_NEXT_SEASON=true
+# Comma-separated AniList genres to skip, e.g. Hentai,Kids
+SKIP_GENRES=
+
+# How seasonal shows are added to Sonarr
+ROOT_FOLDER=/tv/Anime
+QUALITY_PROFILE=HD-1080p
+# all, future, missing, existing, recent, pilot, firstSeason, lastSeason, none
+MONITOR=future
+SEARCH_ON_ADD=false
+# standard or anime (anime = absolute episode numbers)
+SERIES_TYPE=standard
+SEASON_FOLDER=false
+TAGS=anichart
+
+# --- Your own AniList lists ---------------------------------------------------
+# Sonarr "AniList List" import lists whose NAME contains this text are handled by
+# the script, using that list's own settings from the Sonarr UI.
+LIST_MARKER=[script]
+LIST_SKIP_FORMATS=MOVIE,MUSIC
+# With DRY_RUN=true: also preview AniList lists that don't have the marker yet.
+PREVIEW_ALL_LISTS=false
+
+# --- Other --------------------------------------------------------------------
+# Where the mapping cache and log go (default ~/.cache/anichart-sonarr)
+#DATA_DIR=/config/anichart-sonarr
+# auto = Unraid notifications when running on Unraid, false = off
+NOTIFY=auto
