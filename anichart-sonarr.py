@@ -17,7 +17,7 @@ environment variables; environment variables win. See anichart-sonarr.conf.examp
 
   anichart-sonarr.py [--config FILE] [--dry-run]
 """
-import argparse, json, os, re, shutil, subprocess, sys, time, unicodedata
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 
@@ -62,9 +62,9 @@ def load_config(path):
             if "=" not in line:
                 sys.exit(f"{path}:{n}: expected KEY=VALUE")
             k, v = line.split("=", 1)
-            v = v.split(" #")[0].strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
+            v = v.strip()
+            q = re.match(r"""^(["'])(.*?)\1\s*(#.*)?$""", v)
+            v = q.group(2) if q else v.split(" #")[0].strip()   # a quoted value may contain " #"
             c[k.strip()] = v
     for k in DEFAULTS:
         if k in os.environ:
@@ -112,11 +112,17 @@ def request(url, data=None, headers=None, method=None, timeout=120):
         args = ["curl", "-sS", "--max-time", str(timeout), "-w", "\n%{http_code}"]
         if method:
             args += ["-X", method]
-        for k, v in h.items():
-            args += ["-H", f"{k}: {v}"]
         if payload is not None:
             args += ["--data-binary", "@-"]
-        p = subprocess.run(args + [url], input=payload, capture_output=True)
+        # headers go through a private temp file: on the command line the API key
+        # would be visible to every user in `ps`
+        fd, hfile = tempfile.mkstemp(prefix="anichart-sonarr-")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write("".join(f"{k}: {v}\n" for k, v in h.items()))
+            p = subprocess.run(args + ["-H", "@" + hfile, url], input=payload, capture_output=True)
+        finally:
+            os.unlink(hfile)
         if p.returncode != 0:
             raise RuntimeError(f"curl {url}: {p.stderr.decode().strip()}")
         body, _, code = p.stdout.rpartition(b"\n")
@@ -188,7 +194,10 @@ def anilist(variables):
         code, body = anilist_post(QUERY, dict(variables, page=page))
         if code != 200:
             raise RuntimeError(f"AniList HTTP {code}: {body[:200]!r}")
-        p = json.loads(body)["data"]["Page"]
+        j = json.loads(body)
+        if not j.get("data"):
+            raise RuntimeError(f"AniList error: {j.get('errors')!r}"[:300])
+        p = j["data"]["Page"]
         out += p["media"]
         if not p["pageInfo"]["hasNextPage"]:
             return out
@@ -317,6 +326,9 @@ class Importer:
             if self.dry:
                 log(f"  WOULD ADD  {name}  (tvdb {tvdb}, {m['format']}, {(m['status'] or '').lower()})")
                 added.append(name)
+                self.existing.add(tvdb)            # same bookkeeping as a real add, so a dry run
+                for n in soft_names(m):            # skips exactly what the real run would skip
+                    self.titles[n] = name
                 continue
             try:
                 found = sonarr("GET", f"/series/lookup?term=tvdb:{tvdb}")
